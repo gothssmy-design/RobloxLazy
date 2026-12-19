@@ -14,7 +14,7 @@
 }
 
 *, *::before, *::after { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; border: 0; box-shadow: none; }
 h1, h2, p, dl, dd { margin: 0; }
 button, input { font: inherit; color: inherit; }
 button { border: 0; padding: 0; background: none; cursor: pointer; }
@@ -27,7 +27,7 @@ a { color: inherit; }
 .icon { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 .icon-button { display: grid; place-items: center; width: 44px; height: 44px; flex: none; border-radius: 50%; }
 
-.stage { display: grid; min-height: 100dvh; place-items: center; padding: 16px; }
+.stage { display: grid; min-height: 100dvh; place-items: center; padding: 16px; background: transparent; border: 0; box-shadow: none; }
 .widget {
   display: flex;
   width: 100%;
@@ -35,10 +35,10 @@ a { color: inherit; }
   min-height: 440px;
   flex-direction: column;
   overflow: hidden;
-  border: 1px solid rgb(255 255 255 / 80%);
+  border: 0;
   border-radius: 23px;
   background: var(--canvas);
-  box-shadow: 0 12px 28px -18px #303b2cc0, 0 2px 8px -4px #303b2c66;
+  box-shadow: none;
 }
 .widget-header {
   position: relative;
