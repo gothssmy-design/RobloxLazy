@@ -15,14 +15,14 @@ Build a release binary with `npm run tauri build`.
 
 RL launches `roblox://` deep links through an existing launcher on your system:
 
-1. The registered `roblox://` protocol handler via `xdg-open` (for example TuxBlox or a native Roblox client).
-2. [Sober](https://sober.vinegarhq.org/) — Flatpak `org.vinegarhq.Sober`, or a native `sober` binary.
+1. [Sober](https://sober.vinegarhq.org/) — Flatpak `org.vinegarhq.Sober`, or a native `sober` binary (preferred).
+2. The registered `roblox://` protocol handler via `xdg-open` (for example TuxBlox or a native Roblox client).
 
 Force a specific launcher with an environment variable:
 
 ```bash
-ROBLOX_LAZY_LAUNCHER=sober npm run tauri dev
 ROBLOX_LAZY_LAUNCHER=protocol npm run tauri dev
+ROBLOX_LAZY_LAUNCHER=sober npm run tauri dev
 ```
 
 ## Features

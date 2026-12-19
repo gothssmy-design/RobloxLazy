@@ -298,24 +298,19 @@ pub fn launch_url(url: &str) -> Result<(), String> {
         let prefer = std::env::var("ROBLOX_LAZY_LAUNCHER")
             .unwrap_or_default()
             .to_lowercase();
-        let prefer_sober = prefer == "sober";
-        let prefer_protocol = prefer == "protocol" || prefer == "roblox";
+        let force_protocol = prefer == "protocol" || prefer == "roblox" || prefer == "xdg";
         let has_protocol = protocol_handler_exists();
 
-        if prefer_sober {
+        // Prefer Sober on Linux when installed: it is the most reliable
+        // existing launcher. Set ROBLOX_LAZY_LAUNCHER=protocol to use a
+        // registered roblox:// handler (TuxBlox / Roblox client) instead.
+        if !force_protocol {
             if let Some(cmd) = sober_command() {
                 let args = cmd[1..].iter().cloned().chain([url.to_string()]).collect::<Vec<_>>();
                 return spawn_detached(&cmd[0], &args);
             }
         }
-        if has_protocol && !prefer_sober {
-            return spawn_detached("xdg-open", &[url.to_string()]);
-        }
-        if let Some(cmd) = sober_command() {
-            let args = cmd[1..].iter().cloned().chain([url.to_string()]).collect::<Vec<_>>();
-            return spawn_detached(&cmd[0], &args);
-        }
-        if has_protocol || prefer_protocol {
+        if has_protocol || force_protocol {
             return spawn_detached("xdg-open", &[url.to_string()]);
         }
         Err("No Roblox launcher found. Install Sober or a Roblox client (TuxBlox, Vinegar).".to_string())
