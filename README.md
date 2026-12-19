@@ -1,4 +1,4 @@
-# RL (roblox-lazy)
+# RL (roblox lazy)
 
 A tiny transparent Tauri widget for searching Roblox games, picking public servers, creating desktop shortcuts, and Panic Hopping back into a game after a disconnect.
 
