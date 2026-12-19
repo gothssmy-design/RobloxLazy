@@ -1,6 +1,14 @@
-# RL (roblox lazy)
+<p align="center">
+  <img src="assets/logo.png" alt="RL logo" width="140" />
+</p>
+
+<h1 align="center">RL (roblox lazy)</h1>
 
 A tiny transparent Tauri widget for searching Roblox games, picking public servers, creating desktop shortcuts, and Panic Hopping back into a game after a disconnect.
+
+<p align="center">
+  <img src="assets/screenshot.png" alt="RL widget" width="300" />
+</p>
 
 ## Run
 
