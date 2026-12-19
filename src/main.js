@@ -1,55 +1,39 @@
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 
-const ONBOARD_KEY = "roblox-lazy-onboarding-v1";
-
-const state = {
-  games: [],
-  selected: null,
-  selectedServerId: null,
-  servers: null,
-  serversCursor: null,
-  serversLoading: false,
-  hop: { enabled: false, placeId: null, serverId: null },
-  onboardStep: 0,
+// Cover art positions inside roblox-covers.webp for the featured games.
+const FEATURED = {
+  6516141723: { position: '0% 0%', color: '#694139' }, // DOORS
+  2753915549: { position: '50% 0%', color: '#356a77' }, // Blox Fruits
+  189707: { position: '100% 0%', color: '#445e50' }, // Natural Disaster Survival
+  4924922222: { position: '0% 100%', color: '#536440' }, // Brookhaven RP
+  1962086868: { position: '50% 100%', color: '#4b6095' }, // Tower of Hell
+  920587237: { position: '100% 100%', color: '#6a6044' }, // Adopt Me!
 };
 
-const $ = (sel) => document.querySelector(sel);
+const byId = (id) => document.getElementById(id);
+const input = byId('game-search');
+const clear = byId('clear-search');
+const tutorial = byId('tutorial');
+const serversDialog = byId('servers-dialog');
+const panic = byId('panic-hop');
+const toggle = byId('auto-kill');
+const status = byId('status');
+const gameCover = byId('game-cover');
+const pinBtn = byId('pin-game');
+const pickBtn = byId('pick-server');
+const robloxSearch = byId('roblox-search');
+const quickJoin = byId('quick-join');
+const serverList = byId('server-list');
 
-const el = {
-  onboarding: $("#onboarding"),
-  slides: [...document.querySelectorAll(".slide")],
-  dots: $("#dots"),
-  skipBtn: $("#skip-btn"),
-  nextBtn: $("#next-btn"),
-  searchInput: $("#search-input"),
-  searchBtn: $("#search-btn"),
-  hopBtn: $("#hop-btn"),
-  hopState: $("#hop-state"),
-  cleanBtn: $("#clean-btn"),
-  helpBtn: $("#help-btn"),
-  status: $("#status"),
-  results: $("#results"),
-  detail: $("#detail"),
-  logToggle: $("#log-toggle"),
-  logPath: $("#log-path"),
-  logPanel: $("#log-panel"),
-  logContent: $("#log-content"),
-  toast: $("#toast"),
-};
+let game = null;
+let hop = { enabled: false, placeId: null, serverId: null, autoKill: false };
+let activeServerId = null;
+let searchSeq = 0;
+let searchTimer = null;
+let noticeTimer = null;
 
-let toastTimer = null;
-
-/* ---------------- Helpers ---------------- */
-
-function esc(value) {
-  return String(value ?? "")
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
-}
+const errorText = (err) => (typeof err === 'string' ? err : err?.message || String(err));
 
 function formatPlayers(n) {
   const num = Number(n) || 0;
@@ -58,415 +42,317 @@ function formatPlayers(n) {
   return String(num);
 }
 
-function setStatus(text) {
-  el.status.textContent = text;
+function announce(notice = '') {
+  status.textContent = notice || (game ? `Showing ${game.name}` : 'No matching game');
+  status.classList.toggle('sr-only', !notice);
+  clearTimeout(noticeTimer);
+  if (notice) noticeTimer = setTimeout(() => announce(), 4500);
 }
-
-function toast(message, kind = "") {
-  el.toast.textContent = message;
-  el.toast.className = `toast show ${kind}`.trim();
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => {
-    el.toast.className = "toast";
-  }, 3200);
-}
-
-function errorText(err) {
-  if (typeof err === "string") return err;
-  if (err && typeof err === "object" && "message" in err) return String(err.message);
-  return String(err);
-}
-
-function placeholderIcon(label = "?") {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="188"><rect width="100%" height="100%" fill="#1c2230"/><text x="50%" y="54%" text-anchor="middle" fill="#55617a" font-family="sans-serif" font-size="42" font-weight="700">${esc(label)}</text></svg>`;
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-}
-
-/* ---------------- Onboarding ---------------- */
-
-function renderOnboarding() {
-  const total = el.slides.length;
-  el.slides.forEach((slide, i) => {
-    slide.classList.toggle("active", i === state.onboardStep);
-  });
-  el.dots.innerHTML = el.slides
-    .map((_, i) => `<span class="dot ${i === state.onboardStep ? "active" : ""}"></span>`)
-    .join("");
-  el.nextBtn.textContent = state.onboardStep === total - 1 ? "Let's go" : "Next";
-  el.skipBtn.style.visibility = state.onboardStep === total - 1 ? "hidden" : "visible";
-}
-
-function openOnboarding(step = 0) {
-  state.onboardStep = step;
-  el.onboarding.classList.remove("hidden");
-  renderOnboarding();
-}
-
-function closeOnboarding() {
-  el.onboarding.classList.add("hidden");
-  try {
-    localStorage.setItem(ONBOARD_KEY, "1");
-  } catch {
-    /* ignore storage errors */
-  }
-}
-
-el.nextBtn.addEventListener("click", () => {
-  if (state.onboardStep >= el.slides.length - 1) {
-    closeOnboarding();
-  } else {
-    state.onboardStep += 1;
-    renderOnboarding();
-  }
-});
-
-el.skipBtn.addEventListener("click", closeOnboarding);
-el.helpBtn.addEventListener("click", () => openOnboarding(0));
 
 /* ---------------- Search ---------------- */
 
-function renderEmptyResults() {
-  el.results.innerHTML = `
-    <div class="empty">
-      <strong>Find a game and jump in.</strong><br />
-      Search by name above — try “DOORS”, “Blox Fruits” or “Natural Disaster”.
-    </div>`;
+function updateNoGameLink() {
+  const term = input.value.trim();
+  robloxSearch.href = `https://www.roblox.com/discover/?Keyword=${encodeURIComponent(term)}`;
 }
 
-function renderGames() {
-  if (!state.games.length) {
-    el.results.innerHTML = `
-      <div class="empty">
-        <strong>No games found.</strong><br />
-        Try a different search term.
-      </div>`;
-    return;
+function renderCover() {
+  gameCover.replaceChildren();
+  gameCover.classList.remove('has-icon', 'plain');
+
+  if (!game) return;
+
+  const featured = FEATURED[game.placeId];
+  if (featured) {
+    gameCover.style.setProperty('--cover-position', featured.position);
+    gameCover.style.setProperty('--cover-color', featured.color);
+    gameCover.insertAdjacentHTML('beforeend', '<svg class="icon"><use href="#bolt" /></svg>');
+  } else if (game.iconUrl) {
+    gameCover.classList.add('has-icon');
+    gameCover.style.setProperty('--cover-color', '#3a4436');
+    const img = document.createElement('img');
+    img.src = game.iconUrl;
+    img.alt = '';
+    img.referrerPolicy = 'no-referrer';
+    gameCover.append(img);
+  } else {
+    gameCover.classList.add('plain');
+    gameCover.style.setProperty('--cover-color', '#536344');
+    gameCover.insertAdjacentHTML('beforeend', '<svg class="icon"><use href="#bolt" /></svg>');
   }
-
-  el.results.innerHTML = state.games
-    .map((game) => {
-      const selected = state.selected?.placeId === game.placeId ? "selected" : "";
-      const icon = game.iconUrl || placeholderIcon(game.name.slice(0, 1).toUpperCase());
-      return `
-        <article class="card ${selected}" data-place-id="${game.placeId}">
-          <img class="card-thumb" src="${esc(icon)}" alt="" loading="lazy" />
-          <div class="card-body">
-            <div class="card-title">${esc(game.name)}</div>
-            <div class="card-meta">
-              <span>${esc(game.creator || "Roblox")}</span>
-              <span class="card-players">● ${formatPlayers(game.players)}</span>
-            </div>
-          </div>
-        </article>`;
-    })
-    .join("");
-
-  el.results.querySelectorAll(".card").forEach((card) => {
-    card.addEventListener("click", () => {
-      const placeId = Number(card.dataset.placeId);
-      const game = state.games.find((g) => g.placeId === placeId);
-      if (game) selectGame(game);
-    });
-  });
 }
 
-async function search() {
-  const query = el.searchInput.value.trim();
-  if (!query) {
-    el.searchInput.focus();
-    return;
-  }
+function renderSearchState() {
+  const hasGame = Boolean(game);
+  byId('game-result').hidden = !hasGame;
+  byId('no-game').hidden = hasGame;
+  panic.disabled = !hasGame;
+  pinBtn.disabled = !hasGame;
+  pickBtn.disabled = !hasGame;
 
-  el.searchBtn.disabled = true;
-  setStatus(`Searching for “${query}”…`);
+  if (hasGame) {
+    byId('game-title').textContent = game.name;
+    renderCover();
+  } else {
+    updateNoGameLink();
+  }
+  renderHopState();
+  announce();
+}
+
+async function searchFor(term) {
+  const seq = ++searchSeq;
+  const query = term.trim() || 'DOORS';
+
   try {
-    const games = await invoke("omni_search", { query });
-    state.games = games;
-    renderGames();
-    setStatus(
-      games.length
-        ? `${games.length} result${games.length === 1 ? "" : "s"} for “${query}”. Click a game to see servers.`
-        : `No results for “${query}”.`
-    );
+    const results = await invoke('omni_search', { query });
+    if (seq !== searchSeq) return;
+    const lower = term.trim().toLowerCase();
+    game =
+      (lower && results.find((g) => g.name.toLowerCase().includes(lower))) ||
+      results[0] ||
+      null;
+    activeServerId = null;
+    renderSearchState();
   } catch (err) {
-    toast(`Search failed: ${errorText(err)}`, "bad");
-    setStatus("Search failed. Check your connection and try again.");
-  } finally {
-    el.searchBtn.disabled = false;
+    if (seq !== searchSeq) return;
+    game = null;
+    renderSearchState();
+    announce(`Search failed: ${errorText(err)}`);
   }
 }
 
-el.searchBtn.addEventListener("click", search);
-el.searchInput.addEventListener("keydown", (e) => {
-  if (e.key === "Enter") search();
+function scheduleSearch() {
+  clear.hidden = !input.value;
+  byId('search-key').hidden = Boolean(input.value);
+  updateNoGameLink();
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => searchFor(input.value), 300);
+}
+
+input.addEventListener('input', scheduleSearch);
+input.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') {
+    event.preventDefault();
+    clearTimeout(searchTimer);
+    searchFor(input.value);
+  }
+});
+clear.addEventListener('click', () => {
+  input.value = '';
+  clear.hidden = true;
+  byId('search-key').hidden = false;
+  input.focus();
+  clearTimeout(searchTimer);
+  searchFor('');
 });
 
-/* ---------------- Game detail + servers ---------------- */
+/* ---------------- Panic Hop + ghost killer ---------------- */
 
-async function selectGame(game) {
-  state.selected = game;
-  state.selectedServerId = null;
-  state.servers = null;
-  state.serversCursor = null;
-  renderGames();
-  showDetailLoading();
-  await loadServers(game.placeId);
+function isArmed() {
+  return Boolean(hop.enabled && game && hop.placeId === game.placeId);
 }
 
-function showDetailLoading() {
-  const game = state.selected;
-  el.detail.classList.remove("hidden");
-  el.detail.innerHTML = `
-    <div class="detail-head">
-      <img class="detail-icon" src="${esc(game.iconUrl || placeholderIcon(game.name.slice(0, 1).toUpperCase()))}" alt="" />
-      <div>
-        <h3 class="detail-title">${esc(game.name)}</h3>
-        <div class="detail-creator">by ${esc(game.creator || "Roblox")} · ${formatPlayers(game.players)} playing</div>
-      </div>
-      <button class="close-detail" id="close-detail" title="Close">×</button>
-    </div>
-    <p class="detail-desc">${esc(game.description || "No description.")}</p>
-    <div class="detail-actions">
-      <button class="btn primary" id="launch-game">▶ Launch Game</button>
-      <button class="btn" id="make-shortcut">🖥️ Shortcut</button>
-    </div>
-    <div class="section-label">Public Servers</div>
-    <div id="server-area" class="detail-empty">Loading servers…</div>`;
-
-  $("#close-detail")?.addEventListener("click", closeDetail);
-  $("#launch-game")?.addEventListener("click", () => launchGame(game.placeId, null));
-  $("#make-shortcut")?.addEventListener("click", () => makeShortcut(game));
-}
-
-async function loadServers(placeId, append = false) {
-  state.serversLoading = true;
-  try {
-    const page = await invoke("get_servers", {
-      placeId,
-      cursor: state.serversCursor || null,
-    });
-    if (state.selected?.placeId !== placeId) return;
-    state.servers = append ? [...(state.servers || []), ...page.servers] : page.servers;
-    state.serversCursor = page.nextCursor || null;
-    renderServers();
-    setStatus(
-      `Selected “${state.selected.name}” — ${state.servers.length} public server${state.servers.length === 1 ? "" : "s"} found.`
-    );
-  } catch (err) {
-    if (state.selected?.placeId !== placeId) return;
-    state.servers = [];
-    renderServers();
-    const box = el.detail.querySelector("#server-area");
-    if (box) {
-      box.className = "detail-empty";
-      box.textContent = `Could not load servers: ${errorText(err)}`;
-    }
-  } finally {
-    state.serversLoading = false;
-  }
-}
-
-function renderServers() {
-  const servers = state.servers || [];
-  const list = servers.length
-    ? `<div class="server-list">
-        ${servers
-          .map((s) => {
-            const selected = state.selectedServerId === s.id ? "selected" : "";
-            const ping = s.ping != null ? `${s.ping} ms` : "—";
-            const fps = s.fps != null ? `${Math.round(s.fps)} fps` : "—";
-            return `
-              <div class="server-row ${selected}" data-server-id="${esc(s.id)}">
-                <div class="server-stats">
-                  <span class="server-main">${s.playing} / ${s.maxPlayers} players</span>
-                  <span class="server-sub">Ping ${ping} · ${fps}</span>
-                </div>
-                <button class="btn primary join-btn" data-server-id="${esc(s.id)}">Join</button>
-              </div>`;
-          })
-          .join("")}
-      </div>
-      ${
-        state.serversCursor
-          ? `<button class="btn ghost small" id="more-servers" style="margin-top:8px">Load more servers</button>`
-          : ""
-      }`
-    : `<div class="detail-empty">No public servers available right now.</div>`;
-
-  const area = el.detail.querySelector("#server-area");
-  if (!area) return;
-  area.className = "";
-  area.innerHTML = list;
-
-  el.detail.querySelectorAll(".join-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const id = btn.dataset.serverId;
-      state.selectedServerId = id;
-      el.detail.querySelectorAll(".server-row").forEach((row) => {
-        row.classList.toggle("selected", row.dataset.serverId === id);
-      });
-      launchGame(state.selected.placeId, id);
-    });
-  });
-
-  $("#more-servers")?.addEventListener("click", () => {
-    if (!state.selected || state.serversLoading) return;
-    loadServers(state.selected.placeId, true);
-  });
-}
-
-function closeDetail() {
-  state.selected = null;
-  state.selectedServerId = null;
-  state.servers = null;
-  el.detail.classList.add("hidden");
-  el.detail.innerHTML = "";
-  renderGames();
-}
-
-/* ---------------- Actions ---------------- */
-
-async function launchGame(placeId, serverId) {
-  try {
-    await invoke("launch_game", { placeId, serverId });
-    toast(serverId ? "Launching server…" : "Launching game…", "good");
-    setStatus(serverId ? `Joining server ${serverId.slice(0, 8)}…` : "Launching Roblox…");
-    if (state.hop.enabled && state.selected) {
-      const updated = await invoke("set_panic_hop", {
-        enabled: true,
-        placeId,
-        serverId,
-      });
-      state.hop = updated;
-      updateHopUi();
-    }
-  } catch (err) {
-    toast(`Launch failed: ${errorText(err)}`, "bad");
-  }
-}
-
-async function makeShortcut(game) {
-  toast("Building shortcut and converting icon…");
-  try {
-    const result = await invoke("create_shortcut", {
-      placeId: game.placeId,
-      name: game.name,
-      iconUrl: game.iconUrl || null,
-    });
-    toast(`Shortcut created: ${result.shortcutPath}`, "good");
-    setStatus(
-      `Shortcut saved to ${result.shortcutPath}${result.iconPath ? " (game icon converted to .ico)" : ""}`
-    );
-  } catch (err) {
-    toast(`Shortcut failed: ${errorText(err)}`, "bad");
-  }
-}
-
-function updateHopUi() {
-  const on = !!state.hop.enabled;
-  el.hopBtn.classList.toggle("active", on);
-  el.hopState.textContent = on ? "ON" : "OFF";
-  el.hopState.className = `badge ${on ? "on" : "off"}`;
+function renderHopState() {
+  panic.setAttribute('aria-pressed', String(isArmed()));
+  toggle.setAttribute('aria-checked', String(Boolean(hop.autoKill)));
 }
 
 async function toggleHop() {
+  if (!game) return;
   try {
-    if (state.hop.enabled) {
-      state.hop = await invoke("set_panic_hop", {
+    if (isArmed()) {
+      hop = await invoke('set_panic_hop', {
         enabled: false,
         placeId: null,
         serverId: null,
       });
-      updateHopUi();
-      toast("Panic Hop turned off.");
-      return;
+      announce('Panic Hop off.');
+    } else {
+      hop = await invoke('set_panic_hop', {
+        enabled: true,
+        placeId: game.placeId,
+        serverId: activeServerId,
+      });
+      announce(`Panic Hop armed for ${game.name}.`);
     }
+    renderHopState();
+  } catch (err) {
+    announce(errorText(err));
+  }
+}
 
-    if (!state.selected) {
-      toast("Open a game first so Panic Hop knows where to hop.", "bad");
-      return;
-    }
+panic.addEventListener('click', toggleHop);
 
-    state.hop = await invoke("set_panic_hop", {
-      enabled: true,
-      placeId: state.selected.placeId,
-      serverId: state.selectedServerId || null,
+toggle.addEventListener('click', async () => {
+  const next = toggle.getAttribute('aria-checked') !== 'true';
+  toggle.setAttribute('aria-checked', String(next));
+  try {
+    hop = await invoke('set_auto_kill', { enabled: next });
+    renderHopState();
+    announce(next ? 'Auto-kill ghost Roblox on.' : 'Auto-kill ghost Roblox off.');
+  } catch (err) {
+    renderHopState();
+    announce(errorText(err));
+  }
+});
+
+/* ---------------- Pin to Desktop ---------------- */
+
+pinBtn.addEventListener('click', async () => {
+  if (!game) return;
+  pinBtn.disabled = true;
+  announce('Creating desktop shortcut…');
+  try {
+    const result = await invoke('create_shortcut', {
+      placeId: game.placeId,
+      name: game.name,
+      iconUrl: game.iconUrl || null,
     });
-    updateHopUi();
-    toast(
-      `Panic Hop armed for “${state.selected.name}”${state.selectedServerId ? " (same server)" : ""}.`,
-      "good"
-    );
+    announce(`Shortcut saved: ${result.shortcutPath}`);
   } catch (err) {
-    toast(errorText(err), "bad");
-  }
-}
-
-el.hopBtn.addEventListener("click", toggleHop);
-
-el.cleanBtn.addEventListener("click", async () => {
-  el.cleanBtn.disabled = true;
-  try {
-    const message = await invoke("kill_ghost_exe");
-    toast(message, "good");
-    setStatus(message);
-  } catch (err) {
-    toast(`Cleanup failed: ${errorText(err)}`, "bad");
+    announce(`Shortcut failed: ${errorText(err)}`);
   } finally {
-    el.cleanBtn.disabled = false;
+    pinBtn.disabled = !game;
   }
 });
 
-/* ---------------- Logs ---------------- */
+/* ---------------- Server picker ---------------- */
 
-async function refreshLogs() {
-  try {
-    const log = await invoke("get_log_tail", { lines: 80 });
-    el.logPath.textContent = log.path;
-    el.logContent.textContent = log.lines.join("\n") || "(log is empty)";
-    el.logPanel.scrollTop = el.logPanel.scrollHeight;
-  } catch (err) {
-    el.logPath.textContent = "";
-    el.logContent.textContent = errorText(err);
+function renderServers(servers) {
+  serverList.replaceChildren();
+  if (!servers.length) {
+    const empty = document.createElement('p');
+    empty.className = 'server-empty';
+    empty.textContent = 'No public servers available right now.';
+    serverList.append(empty);
+    return;
+  }
+
+  for (const server of servers) {
+    const row = document.createElement('div');
+    row.className = 'server-row';
+
+    const info = document.createElement('div');
+    const main = document.createElement('div');
+    main.className = 'server-row-main';
+    main.textContent = `${server.playing} / ${server.maxPlayers} players`;
+    const sub = document.createElement('div');
+    sub.className = 'server-row-sub';
+    const ping = server.ping != null ? `${server.ping} ms` : '—';
+    const fps = server.fps != null ? `${Math.round(server.fps)} fps` : '—';
+    sub.textContent = `Ping ${ping} · ${fps}`;
+    info.append(main, sub);
+
+    const join = document.createElement('button');
+    join.type = 'button';
+    join.className = 'action primary';
+    join.textContent = 'Join';
+    join.addEventListener('click', () => joinGame(server.id));
+
+    row.append(info, join);
+    serverList.append(row);
   }
 }
 
-el.logToggle.addEventListener("click", async () => {
-  const opening = el.logPanel.classList.contains("hidden");
-  el.logPanel.classList.toggle("hidden", !opening);
-  if (opening) await refreshLogs();
+async function loadServers(placeId) {
+  try {
+    const page = await invoke('get_servers', { placeId, cursor: null });
+    if (!game || game.placeId !== placeId) return;
+    renderServers(page.servers || []);
+  } catch (err) {
+    serverList.replaceChildren();
+    const empty = document.createElement('p');
+    empty.className = 'server-empty';
+    empty.textContent = `Could not load servers: ${errorText(err)}`;
+    serverList.append(empty);
+  }
+}
+
+function openServerPicker() {
+  if (!game) return;
+  byId('servers-game').textContent = game.name;
+  byId('servers-meta').textContent = `${formatPlayers(game.players)} playing now`;
+  quickJoin.disabled = false;
+  serverList.replaceChildren();
+  const loading = document.createElement('p');
+  loading.className = 'server-loading';
+  loading.textContent = 'Loading servers…';
+  serverList.append(loading);
+  serversDialog.showModal();
+  loadServers(game.placeId);
+}
+
+async function joinGame(serverId) {
+  if (!game) return;
+  const placeId = game.placeId;
+  try {
+    await invoke('launch_game', { placeId, serverId: serverId || null });
+    activeServerId = serverId || null;
+    if (hop.enabled && hop.placeId === placeId) {
+      hop = await invoke('set_panic_hop', {
+        enabled: true,
+        placeId,
+        serverId: serverId || null,
+      });
+      renderHopState();
+    }
+    serversDialog.close();
+    announce(serverId ? 'Joining server…' : 'Launching game…');
+  } catch (err) {
+    announce(`Launch failed: ${errorText(err)}`);
+  }
+}
+
+pickBtn.addEventListener('click', openServerPicker);
+quickJoin.addEventListener('click', () => joinGame(null));
+
+/* ---------------- External links + tutorial ---------------- */
+
+function openExternal(url) {
+  invoke('open_external', { url }).catch((err) => announce(`Could not open link: ${errorText(err)}`));
+}
+
+for (const link of document.querySelectorAll('a[target="_blank"]')) {
+  link.addEventListener('click', (event) => {
+    event.preventDefault();
+    openExternal(link.href);
+  });
+}
+
+byId('open-tutorial').addEventListener('click', () => tutorial.showModal());
+
+window.addEventListener('keydown', (event) => {
+  if (event.repeat || event.ctrlKey || event.metaKey || event.altKey || tutorial.open || serversDialog.open)
+    return;
+  if (
+    event.key === '/' &&
+    !(event.target instanceof HTMLElement &&
+      (event.target.matches('input, textarea, select') || event.target.isContentEditable))
+  ) {
+    event.preventDefault();
+    input.focus();
+  }
 });
 
-/* ---------------- Tauri events ---------------- */
+/* ---------------- Boot + Tauri events ---------------- */
 
 async function init() {
-  renderEmptyResults();
-  updateHopUi();
-
   try {
-    const saved = await invoke("get_panic_hop");
-    state.hop = saved;
-    updateHopUi();
+    hop = await invoke('get_panic_hop');
   } catch {
-    /* ignore */
+    /* use defaults */
   }
+  renderHopState();
+  updateNoGameLink();
+  await searchFor('DOORS');
+  input.focus();
 
-  let seenOnboarding = false;
-  try {
-    seenOnboarding = localStorage.getItem(ONBOARD_KEY) === "1";
-  } catch {
-    /* ignore */
-  }
-  if (!seenOnboarding) openOnboarding(0);
-
-  await listen("toggle-panic-hop", () => toggleHop());
-  await listen("panic-hop", (event) => {
-    const { ok, message } = event.payload || {};
-    toast(message || (ok ? "Panic Hop triggered!" : "Panic Hop failed."), ok ? "good" : "bad");
-    setStatus(message || "");
+  await listen('toggle-panic-hop', () => toggleHop());
+  await listen('panic-hop', (event) => {
+    const payload = event.payload || {};
+    announce(payload.message || (payload.ok ? 'Panic Hop triggered!' : 'Panic Hop failed.'));
   });
-
-  el.searchInput.focus();
 }
 
 init();

@@ -11,9 +11,9 @@
     "windows": [
       {
         "title": "Roblox Lazy",
-        "width": 1020,
-        "height": 680,
-        "minWidth": 760,
+        "width": 400,
+        "height": 580,
+        "minWidth": 360,
         "minHeight": 520
       }
     ],

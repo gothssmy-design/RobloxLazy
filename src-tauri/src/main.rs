@@ -114,9 +114,11 @@ fn main() {
             roblox_api::omni_search,
             roblox_api::get_servers,
             roblox_api::launch_game,
+            roblox_api::open_external,
             shortcut::create_shortcut,
             process::get_panic_hop,
             process::set_panic_hop,
+            process::set_auto_kill,
             process::get_log_tail,
             process::kill_ghost_exe,
         ])

@@ -15,6 +15,8 @@ pub struct PanicHopState {
     pub enabled: bool,
     pub place_id: Option<u64>,
     pub server_id: Option<String>,
+    #[serde(default)]
+    pub auto_kill: bool,
     pub last_trigger: Option<u64>,
 }
 
@@ -175,6 +177,13 @@ pub fn spawn_hop_monitor(app: AppHandle) {
 
             // Wait a moment so the old game process is gone before re-launching.
             std::thread::sleep(Duration::from_secs(3));
+            let auto_kill = {
+                let s = state.0.lock().unwrap();
+                s.auto_kill
+            };
+            if auto_kill {
+                let _ = kill_ghost_exe();
+            }
             let url = roblox_api::game_url(place_id.unwrap(), server_id.as_deref());
             let result = roblox_api::launch_url(&url);
 
@@ -218,6 +227,13 @@ pub fn set_panic_hop(
     s.enabled = enabled;
     s.place_id = place_id;
     s.server_id = server_id.filter(|id| !id.is_empty());
+    Ok(s.clone())
+}
+
+#[tauri::command]
+pub fn set_auto_kill(state: State<HopState>, enabled: bool) -> Result<PanicHopState, String> {
+    let mut s = state.0.lock().map_err(|_| "State lock poisoned".to_string())?;
+    s.auto_kill = enabled;
     Ok(s.clone())
 }
 

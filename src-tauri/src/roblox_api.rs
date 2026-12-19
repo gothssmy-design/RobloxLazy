@@ -212,21 +212,21 @@ pub fn launch_url(url: &str) -> Result<(), String> {
         Command::new("cmd")
             .args(["/C", "start", "", url])
             .spawn()
-            .map_err(|e| format!("Could not launch Roblox: {e}"))?;
+            .map_err(|e| format!("Could not open: {e}"))?;
     }
     #[cfg(target_os = "macos")]
     {
         Command::new("open")
             .arg(url)
             .spawn()
-            .map_err(|e| format!("Could not launch Roblox: {e}"))?;
+            .map_err(|e| format!("Could not open: {e}"))?;
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
         Command::new("xdg-open")
             .arg(url)
             .spawn()
-            .map_err(|e| format!("Could not launch Roblox: {e}"))?;
+            .map_err(|e| format!("Could not open: {e}"))?;
     }
     Ok(())
 }
@@ -234,4 +234,13 @@ pub fn launch_url(url: &str) -> Result<(), String> {
 #[tauri::command]
 pub fn launch_game(place_id: u64, server_id: Option<String>) -> Result<(), String> {
     launch_url(&game_url(place_id, server_id.as_deref()))
+}
+
+/// Open an http(s) link in the system browser.
+#[tauri::command]
+pub fn open_external(url: String) -> Result<(), String> {
+    if !(url.starts_with("https://") || url.starts_with("http://")) {
+        return Err("Only http(s) links are allowed".to_string());
+    }
+    launch_url(&url)
 }
