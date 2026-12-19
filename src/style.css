@@ -14,7 +14,7 @@
 }
 
 *, *::before, *::after { box-sizing: border-box; }
-body { margin: 0; background: linear-gradient(140deg, #bfc2b6, #cbd0ce 65%, #b4bcc0); }
+html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
 h1, h2, p, dl, dd { margin: 0; }
 button, input { font: inherit; color: inherit; }
 button { border: 0; padding: 0; background: none; cursor: pointer; }
@@ -27,7 +27,7 @@ a { color: inherit; }
 .icon { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 .icon-button { display: grid; place-items: center; width: 44px; height: 44px; flex: none; border-radius: 50%; }
 
-.stage { display: grid; min-height: 100dvh; place-items: center; }
+.stage { display: grid; min-height: 100dvh; place-items: center; padding: 16px; }
 .widget {
   display: flex;
   width: 100%;
@@ -38,7 +38,7 @@ a { color: inherit; }
   border: 1px solid rgb(255 255 255 / 80%);
   border-radius: 23px;
   background: var(--canvas);
-  box-shadow: 0 24px 60px -25px #303b2c90, 0 3px 10px -4px #303b2c50;
+  box-shadow: 0 12px 28px -18px #303b2cc0, 0 2px 8px -4px #303b2c66;
 }
 .widget-header {
   position: relative;
@@ -129,5 +129,4 @@ dialog dt { color: var(--ink); font-weight: 700; }
 .server-row-sub { color: var(--muted); font-size: 12px; margin-top: 2px; }
 .server-row .action { min-height: 34px; padding-inline: 14px; flex: none; border-radius: 8px; font-size: 13px; }
 
-@media (min-width: 384px) { .stage { padding: 12px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; } }

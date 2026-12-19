@@ -11,10 +11,15 @@
     "windows": [
       {
         "title": "Roblox Lazy",
-        "width": 400,
-        "height": 580,
-        "minWidth": 360,
-        "minHeight": 520
+        "width": 392,
+        "height": 480,
+        "minWidth": 392,
+        "minHeight": 480,
+        "resizable": false,
+        "maximizable": false,
+        "decorations": false,
+        "transparent": true,
+        "shadow": false
       }
     ],
     "security": {
