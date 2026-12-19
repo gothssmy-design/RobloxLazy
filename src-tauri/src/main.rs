@@ -92,7 +92,21 @@ fn main() {
                     })
                     .build(),
             )?;
-            if let Err(err) = app.global_shortcut().register(f8) {
+            // The plugin's Linux backend uses an X11 key grab, which only
+            // works on X11 sessions. On Hyprland we instead register an exec
+            // bind that signals this process (works on Wayland too).
+            let on_wayland =
+                std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty());
+            if on_wayland {
+                #[cfg(target_os = "linux")]
+                if std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some() {
+                    hyprland_shortcut::spawn(app.handle().clone());
+                } else {
+                    eprintln!(
+                        "roblox-lazy: F8 global hotkey needs X11 or Hyprland; skipping registration."
+                    );
+                }
+            } else if let Err(err) = app.global_shortcut().register(f8) {
                 eprintln!("roblox-lazy: could not register F8 hotkey: {err}");
             }
 
@@ -122,6 +136,150 @@ fn main() {
             process::get_log_tail,
             process::kill_ghost_exe,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running roblox-lazy");
+        .build(tauri::generate_context!())
+        .expect("error while building roblox-lazy")
+        .run(|_app, event| {
+            if let tauri::RunEvent::Exit = event {
+                #[cfg(target_os = "linux")]
+                hyprland_shortcut::cleanup();
+            }
+        });
+}
+
+/// F8 on Hyprland (Wayland): register `pkill -USR1 -x roblox-lazy` as an
+/// unmodified F8 bind and turn SIGUSR1 into the toggle event.
+#[cfg(target_os = "linux")]
+mod hyprland_shortcut {
+    use signal_hook::iterator::Signals;
+    use std::process::Command;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use tauri::{AppHandle, Emitter};
+
+    /// Whether the F8 bind currently registered was added by this process.
+    static BIND_OWNED: AtomicBool = AtomicBool::new(false);
+
+    // SIGUSR1 is used by JavaScriptCore's GC, so use an otherwise unused
+    // realtime signal instead.
+    fn hop_signal() -> i32 {
+        libc::SIGRTMIN() + 1
+    }
+
+    const BIND_COMMAND: &str = "pkill -RTMIN+1 -x roblox-lazy";
+
+    fn hyprctl(args: &[&str]) -> Result<String, String> {
+        let out = Command::new("hyprctl")
+            .args(args)
+            .output()
+            .map_err(|e| format!("could not run hyprctl: {e}"))?;
+        if !out.status.success() {
+            return Err(format!(
+                "hyprctl failed: {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            ));
+        }
+        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    }
+
+    fn plain_f8_bound() -> Result<bool, String> {
+        let raw = hyprctl(&["binds", "-j"])?;
+        let binds: serde_json::Value =
+            serde_json::from_str(&raw).map_err(|e| format!("bad hyprctl binds json: {e}"))?;
+        Ok(binds
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|bind| {
+                let key = bind.get("key").and_then(|v| v.as_str()).unwrap_or("");
+                let modmask = bind.get("modmask").and_then(|v| v.as_u64()).unwrap_or(0);
+                modmask == 0 && key.eq_ignore_ascii_case("F8")
+            }))
+    }
+
+    fn add_bind() -> Result<(), String> {
+        // Hyprland 0.57+ uses Lua config: hl.bind("F8", dispatcher).
+        let lua = format!(
+            "hl.bind(\"F8\", hl.dsp.exec_cmd(\"{BIND_COMMAND}\"))"
+        );
+        if hyprctl(&["eval", &lua]).is_ok() && plain_f8_bound().unwrap_or(false) {
+            return Ok(());
+        }
+        // Older Hyprland versions use keyword binds.
+        let _ = hyprctl(&["keyword", "bind", &format!(", F8, exec, {BIND_COMMAND}")]);
+        if plain_f8_bound()? {
+            return Ok(());
+        }
+        Err("could not add an F8 bind in Hyprland".to_string())
+    }
+
+    /// Returns `true` when a new bind was added, `false` when an F8 bind
+    /// already existed.
+    fn ensure_bind() -> Result<bool, String> {
+        if plain_f8_bound()? {
+            BIND_OWNED.store(false, Ordering::SeqCst);
+            return Ok(false);
+        }
+        add_bind()?;
+        BIND_OWNED.store(true, Ordering::SeqCst);
+        Ok(true)
+    }
+
+    /// Remove our F8 bind when RL exits so F8 is not swallowed afterwards.
+    pub fn cleanup() {
+        if !BIND_OWNED.swap(false, Ordering::SeqCst) {
+            return;
+        }
+        if !plain_f8_bound().unwrap_or(false) {
+            return;
+        }
+        // Hyprland 0.57+ (Lua config) first, then the legacy keyword syntax.
+        if hyprctl(&["eval", "hl.unbind(\"F8\")"]).is_err()
+            || plain_f8_bound().unwrap_or(false)
+        {
+            let _ = hyprctl(&["keyword", "unbind", ", F8"]);
+        }
+    }
+
+    pub fn spawn(app: AppHandle) {
+        std::thread::spawn(move || {
+            let mut signals = match Signals::new([hop_signal()]) {
+                Ok(s) => s,
+                Err(err) => {
+                    eprintln!("roblox-lazy: could not listen for toggle signal: {err}");
+                    return;
+                }
+            };
+            for _ in signals.forever() {
+                let _ = app.emit("toggle-panic-hop", ());
+            }
+        });
+
+        std::thread::spawn(|| {
+            match ensure_bind() {
+                Ok(true) => eprintln!("roblox-lazy: F8 bound via Hyprland"),
+                Ok(false) => {
+                    eprintln!("roblox-lazy: F8 is already bound in Hyprland; not overriding it")
+                }
+                Err(err) => eprintln!("roblox-lazy: {err}"),
+            }
+
+            // Dynamic binds are dropped when Hyprland reloads its config, so
+            // re-add ours when that happens.
+            let Ok(sig) = std::env::var("HYPRLAND_INSTANCE_SIGNATURE") else {
+                return;
+            };
+            let runtime =
+                std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/tmp".to_string());
+            let sock = format!("{runtime}/hypr/{sig}/.socket2.sock");
+            let Ok(stream) = std::os::unix::net::UnixStream::connect(sock) else {
+                return;
+            };
+            use std::io::{BufRead, BufReader};
+            for line in BufReader::new(stream).lines() {
+                let Ok(line) = line else { break };
+                if line.starts_with("configreloaded") {
+                    let _ = ensure_bind();
+                }
+            }
+        });
+    }
 }

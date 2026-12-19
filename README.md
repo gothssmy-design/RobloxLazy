@@ -29,7 +29,7 @@ ROBLOX_LAZY_LAUNCHER=sober npm run tauri dev
 
 - Omni-Search with live player counts and icons
 - Public server picker with per-server join
-- Panic Hop (`F8` anywhere) that watches Roblox/Sober logs and reconnects to the same place/server
+- Panic Hop (`F8` anywhere) that watches Roblox/Sober logs and reconnects to the same place/server. On Hyprland (Wayland) RL temporarily binds `F8` through `hyprctl` and removes the bind on exit; on X11 it uses the global-shortcut plugin.
 - Auto-kill leftover ghost Roblox processes before hopping
 - Pin to Desktop: PNG icon → ICO → `.lnk` (Windows) / `.desktop` (Linux)
 - Log tail viewer and quick tutorial
