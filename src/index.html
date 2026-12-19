@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Roblox Lazy</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <!-- 4-step onboarding tutorial -->
+    <div id="onboarding" class="overlay hidden">
+      <div class="tutorial-card">
+        <div class="slides" id="slides">
+          <div class="slide">
+            <div class="slide-icon">⚡</div>
+            <h2>Welcome to Roblox Lazy</h2>
+            <p>
+              A tiny launcher that does the boring stuff for you. It lives in your system
+              tray — close the window and it keeps running in the background.
+            </p>
+          </div>
+          <div class="slide">
+            <div class="slide-icon">🔎</div>
+            <h2>One search, every game</h2>
+            <p>
+              Type any game name into the search bar. Results show up with live player
+              counts and icons pulled straight from Roblox.
+            </p>
+          </div>
+          <div class="slide">
+            <div class="slide-icon">🪂</div>
+            <h2>Join a server &amp; Panic Hop</h2>
+            <p>
+              Pick a public server and jump in. Turn on <strong>Panic Hop</strong> (or press
+              <kbd>F8</kbd> from anywhere) and if you get disconnected, Roblox Lazy
+              automatically hops you back into the same server.
+            </p>
+          </div>
+          <div class="slide">
+            <div class="slide-icon">🖥️</div>
+            <h2>Shortcuts &amp; cleanup</h2>
+            <p>
+              Make a desktop shortcut with the game's icon (PNG → ICO → shortcut), peek at
+              your Roblox logs, and kill leftover ghost processes with one click.
+            </p>
+          </div>
+        </div>
+        <div class="tutorial-footer">
+          <div class="dots" id="dots"></div>
+          <div class="tutorial-actions">
+            <button id="skip-btn" class="btn ghost">Skip</button>
+            <button id="next-btn" class="btn primary">Next</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="app">
+      <header class="topbar">
+        <div class="brand"><span class="brand-icon">⚡</span> roblox-lazy</div>
+        <div class="search-wrap">
+          <input
+            id="search-input"
+            type="search"
+            placeholder="Search any game…"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <button id="search-btn" class="btn primary">Search</button>
+        </div>
+        <div class="top-actions">
+          <button id="hop-btn" class="btn hop" title="Toggle Panic Hop (F8)">
+            Panic Hop <span id="hop-state" class="badge off">OFF</span>
+          </button>
+          <button id="clean-btn" class="btn ghost" title="Kill leftover Roblox processes">
+            Kill Ghost
+          </button>
+          <button id="help-btn" class="btn ghost icon-btn" title="Replay tutorial">?</button>
+        </div>
+      </header>
+
+      <div id="status" class="status-line">Search for a game to get started.</div>
+
+      <main class="content">
+        <section id="results" class="grid"></section>
+        <aside id="detail" class="detail hidden"></aside>
+      </main>
+
+      <footer class="log-bar">
+        <button id="log-toggle" class="btn ghost small">Logs</button>
+        <span id="log-path" class="muted mono"></span>
+      </footer>
+      <div id="log-panel" class="log-panel hidden">
+        <pre id="log-content"></pre>
+      </div>
+    </div>
+
+    <div id="toast" class="toast"></div>
+    <script type="module" src="main.js"></script>
+  </body>
+</html>
