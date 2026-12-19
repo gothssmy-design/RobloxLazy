@@ -205,30 +205,121 @@ pub fn game_url(place_id: u64, server_id: Option<&str>) -> String {
     url
 }
 
-/// Open a roblox:// deep link with the system protocol handler.
+fn spawn_detached(program: &str, args: &[String]) -> Result<(), String> {
+    Command::new(program)
+        .args(args)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("Could not launch {program}: {e}"))
+}
+
+#[cfg(target_os = "windows")]
+fn command_exists(name: &str) -> bool {
+    Command::new("where")
+        .arg(name)
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false)
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn command_exists(name: &str) -> bool {
+    std::env::var_os("PATH")
+        .map(|paths| std::env::split_paths(&paths).any(|dir| dir.join(name).is_file()))
+        .unwrap_or(false)
+}
+
+#[cfg(target_os = "windows")]
+fn protocol_handler_exists() -> bool {
+    // Windows resolves roblox:// through the registry; let the shell try.
+    true
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn protocol_handler_exists() -> bool {
+    Command::new("xdg-mime")
+        .args(["query", "default", "x-scheme-handler/roblox"])
+        .output()
+        .map(|o| o.status.success() && !String::from_utf8_lossy(&o.stdout).trim().is_empty())
+        .unwrap_or(false)
+}
+
+#[cfg(target_os = "windows")]
+fn sober_command() -> Option<Vec<String>> {
+    None
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn sober_command() -> Option<Vec<String>> {
+    // Flatpak Sober: `flatpak run org.vinegarhq.Sober <uri>`
+    if command_exists("flatpak")
+        && Command::new("flatpak")
+            .args(["info", "org.vinegarhq.Sober"])
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false)
+    {
+        return Some(vec![
+            "flatpak".to_string(),
+            "run".to_string(),
+            "org.vinegarhq.Sober".to_string(),
+        ]);
+    }
+    // Exported Flatpak wrapper or native install.
+    for name in ["org.vinegarhq.Sober", "sober"] {
+        if command_exists(name) {
+            return Some(vec![name.to_string()]);
+        }
+    }
+    None
+}
+
+/// Open a roblox:// deep link with an existing launcher.
+/// Linux: registered roblox:// handler (Roblox client / TuxBlox) or Sober.
 pub fn launch_url(url: &str) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
-        Command::new("cmd")
+        return Command::new("cmd")
             .args(["/C", "start", "", url])
             .spawn()
-            .map_err(|e| format!("Could not open: {e}"))?;
+            .map(|_| ())
+            .map_err(|e| format!("Could not open: {e}"));
     }
     #[cfg(target_os = "macos")]
     {
-        Command::new("open")
+        return Command::new("open")
             .arg(url)
             .spawn()
-            .map_err(|e| format!("Could not open: {e}"))?;
+            .map(|_| ())
+            .map_err(|e| format!("Could not open: {e}"));
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
-        Command::new("xdg-open")
-            .arg(url)
-            .spawn()
-            .map_err(|e| format!("Could not open: {e}"))?;
+        let prefer = std::env::var("ROBLOX_LAZY_LAUNCHER")
+            .unwrap_or_default()
+            .to_lowercase();
+        let prefer_sober = prefer == "sober";
+        let prefer_protocol = prefer == "protocol" || prefer == "roblox";
+        let has_protocol = protocol_handler_exists();
+
+        if prefer_sober {
+            if let Some(cmd) = sober_command() {
+                let args = cmd[1..].iter().cloned().chain([url.to_string()]).collect::<Vec<_>>();
+                return spawn_detached(&cmd[0], &args);
+            }
+        }
+        if has_protocol && !prefer_sober {
+            return spawn_detached("xdg-open", &[url.to_string()]);
+        }
+        if let Some(cmd) = sober_command() {
+            let args = cmd[1..].iter().cloned().chain([url.to_string()]).collect::<Vec<_>>();
+            return spawn_detached(&cmd[0], &args);
+        }
+        if has_protocol || prefer_protocol {
+            return spawn_detached("xdg-open", &[url.to_string()]);
+        }
+        Err("No Roblox launcher found. Install Sober or a Roblox client (TuxBlox, Vinegar).".to_string())
     }
-    Ok(())
 }
 
 #[tauri::command]

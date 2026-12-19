@@ -61,10 +61,11 @@ fn log_dirs() -> Vec<PathBuf> {
         // TuxBlox / Linux wrappers
         dirs.push(h.join(".tuxblox").join("logs"));
         dirs.push(h.join(".tuxblox").join("roblox").join("logs"));
-        // Sober (Flatpak)
-        dirs.push(
-            h.join(".var/app/org.vinegarhq.Sober/data/sober/exe/logs"),
-        );
+        // Sober (Flatpak): wrapper logs and Roblox player logs
+        let sober = h.join(".var/app/org.vinegarhq.Sober/data/sober");
+        dirs.push(sober.join("sober_logs"));
+        dirs.push(sober.join("appData/logs"));
+        dirs.push(sober.join("exe/logs"));
         // Grapejuice
         dirs.push(h.join(".local/share/grapejuice/logs"));
         // macOS
